@@ -97,5 +97,38 @@ export function stayAwake(kind: 'export' | 'compress' = 'export', title = 'Savin
   }
 }
 
+/**
+ * While a screen or camera recording runs: keeps the display on and the computer awake (a display that turns
+ * off or sleeps stops the screen picture) and the page from being frozen. Returns a function that lets go.
+ */
+export function keepScreenOn(): () => void {
+  let done = false
+  const cleanups: (() => void)[] = []
+  if (navigator.locks) {
+    let release!: () => void
+    const held = new Promise<void>((r) => (release = r))
+    navigator.locks.request(`record-${Math.random()}`, () => held).catch(() => {})
+    cleanups.push(release)
+  }
+  let sentinel: WakeLockSentinel | null = null
+  const lock = () => {
+    if (done || document.hidden || !('wakeLock' in navigator)) return
+    navigator.wakeLock.request('screen').then((s) => { if (done) s.release(); else sentinel = s }, () => {})
+  }
+  lock()
+  document.addEventListener('visibilitychange', lock)
+  cleanups.push(() => { document.removeEventListener('visibilitychange', lock); sentinel?.release().catch(() => {}) })
+  if (desktop?.keepAwake) {
+    // 'prevent-display-sleep' keeps the whole computer awake too; separate from an export's own hold
+    desktop.keepAwake(true, true)
+    cleanups.push(() => desktop?.keepAwake?.(false, true))
+  }
+  return () => {
+    if (done) return
+    done = true
+    for (const c of cleanups) c()
+  }
+}
+
 /** Whether an export keeps going when the user switches away (true in the desktop app, which turns throttling off). */
 export const runsInBackground = !!desktop
