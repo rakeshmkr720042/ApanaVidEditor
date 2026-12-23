@@ -20,7 +20,7 @@ const bytes = (a: number[]): Bytes => { const b = Uint8Array.from(a); return { s
 function recording(): number[] {
   const tracks = el(0x1654ae6b, [
     ...el(0xae, [...el(0xd7, u8(1)), ...el(0x83, u8(2)), ...el(0x86, str('A_OPUS'))]),
-    ...el(0xae, [...el(0xd7, u8(2)), ...el(0x83, u8(1)), ...el(0x86, str('V_VP9')), ...el(0xe0, [...el(0xb0, u16(1920)), ...el(0xba, u16(1080))])]),
+    ...el(0xae, [...el(0xd7, u8(2)), ...el(0x83, u8(1)), ...el(0x86, str('V_VP9')), ...el(0xe0, [...el(0xb0, u16(1920)), ...el(0xba, u16(1080)), ...el(0x55b0, [...el(0x55b1, u8(1)), ...el(0x55b9, u8(2)), ...el(0x55ba, u8(13)), ...el(0x55bb, u8(1))])])]),
   ])
   const cluster = (tc: number, frames: number[][]) => [...open(0x1f43b675), ...el(0xe7, u16(tc)), ...frames.flat()]
   return [
@@ -40,6 +40,8 @@ test('webm: finds every video frame of a live recording (unknown sizes), with ti
   assert.ok(v)
   assert.equal(v.codecId, 'V_VP9')
   assert.deepEqual([v.width, v.height], [1920, 1080])
+  // screen recordings are full range: the decoder must be told, or colours come out brighter
+  assert.deepEqual(v.color, { matrix: 'bt709', fullRange: true, transfer: 'iec61966-2-1', primaries: 'bt709' })
   assert.deepEqual(v.samples.map((s) => s.cts), [0, 33000, 66000, 100000, 133000, 200000, 233000])
   assert.deepEqual(v.samples.map((s) => s.is_sync), [true, false, false, true, false, false, true])
   assert.deepEqual(v.samples.map((s) => s.size), [3, 2, 1, 4, 1, 1, 1])
