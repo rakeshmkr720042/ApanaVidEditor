@@ -82,6 +82,39 @@ const section: HelpSection = {
       },
     },
     {
+      id: 'fast-export-recordings',
+      isNew: true,
+      keywords: ['slow export', 'render slow', 'export time', 'fast export', 'screen recording export', 'webm', 'render jaldi', 'hours'],
+      en: {
+        title: 'Faster export of screen and camera recordings',
+        what: 'Screen and camera recordings (WebM files) now export as fast as MP4 videos. Before, every frame was found by jumping inside the file, which on a long recording took up to a second per frame (a 5-minute video could take 1-2 hours). The picture quality is exactly the same.',
+        where: 'Happens by itself during Export',
+        steps: [
+          'Export as usual. Nothing to turn on.',
+          'The longer the recording, the bigger the speed-up.',
+          'If a recording cannot be read the fast way, the export reads it the old (slower) way by itself, so it still finishes.',
+        ],
+        tips: [
+          'Export speed also depends on the computer: 1080p is quicker than 2K/4K, and 30 fps is quicker than 60 fps.',
+          'Keep the Apna Editor window open (minimised is fine) while it exports.',
+        ],
+      },
+      hi: {
+        title: 'स्क्रीन और कैमरा रिकॉर्डिंग का तेज़ एक्सपोर्ट',
+        what: 'स्क्रीन और कैमरा रिकॉर्डिंग (WebM फ़ाइल) अब MP4 वीडियो जितनी तेज़ी से एक्सपोर्ट होती हैं। पहले हर फ़्रेम फ़ाइल में कूद-कूद कर ढूँढा जाता था, जिसमें लंबी रिकॉर्डिंग पर एक फ़्रेम को एक सेकंड तक लगता था (5 मिनट की वीडियो में 1-2 घंटे)। क्वालिटी बिल्कुल वही रहती है।',
+        where: 'एक्सपोर्ट के दौरान अपने आप',
+        steps: [
+          'हमेशा की तरह एक्सपोर्ट करें। कुछ चालू नहीं करना है।',
+          'रिकॉर्डिंग जितनी लंबी, फ़ायदा उतना ज़्यादा।',
+          'अगर कोई रिकॉर्डिंग तेज़ तरीके से नहीं पढ़ी जा सकी, तो एक्सपोर्ट अपने आप पुराने (धीमे) तरीके से पढ़ता है, ताकि वीडियो फिर भी बन जाए।',
+        ],
+        tips: [
+          'एक्सपोर्ट की रफ़्तार कंप्यूटर पर भी निर्भर है: 1080p, 2K/4K से जल्दी बनता है, और 30 fps, 60 fps से जल्दी।',
+          'एक्सपोर्ट के दौरान Apna Editor की विंडो खुली रखें (छोटी/minimise कर सकते हैं)।',
+        ],
+      },
+    },
+    {
       id: 'compress',
       find: { selector: '[data-help="compress"]', needs: 'home' },
       keywords: ['compress', 'reduce size', 'smaller', 'whatsapp', 'mb', 'chota karna', 'h265'],
