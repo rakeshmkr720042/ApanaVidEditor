@@ -1,5 +1,6 @@
 import { fetchFile } from '@ffmpeg/util'
 import { getFFmpeg, runFFmpeg } from './ffmpeg'
+import { desktop } from './desktop'
 
 /** Screen capture needs getDisplayMedia: desktop browsers and the Windows app, not Android. */
 export const canRecordScreen = () => typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getDisplayMedia
@@ -28,12 +29,37 @@ export const micStream = () => navigator.mediaDevices.getUserMedia({ audio: { ec
 /** Asks the user to share a screen, window or tab, optionally with the computer's sound. */
 export async function captureScreen(surface: Surface, systemAudio: boolean) {
   return navigator.mediaDevices.getDisplayMedia({
-    video: { displaySurface: surface, frameRate: { ideal: 30, max: 60 } },
+    // 30 pictures a second at most: 60 on a fast laptop screen doubles the encoder's work for no gain in a tutorial
+    video: { displaySurface: surface, frameRate: { ideal: 30, max: 30 } },
     audio: systemAudio,
     // Chromium-only hints; other browsers ignore them
     selfBrowserSurface: 'exclude', surfaceSwitching: 'include', systemAudio: systemAudio ? 'include' : 'exclude',
     monitorTypeSurfaces: 'include',
   } as DisplayMediaStreamOptions)
+}
+
+/**
+ * The Windows app reopens the screen or window being recorded, without the picker (for a picture that got
+ * stuck). Only the picture: the computer sound keeps coming from the first capture. Null where not possible.
+ */
+export async function recaptureScreen(like: MediaStreamTrack | null): Promise<MediaStream | null> {
+  if (!desktop?.recSource) return null
+  const id = await desktop.recSource().catch(() => null)
+  if (!id) return null
+  const set = like?.getSettings() ?? {}
+  // Electron's own way to open a known screen: needs no click, unlike getDisplayMedia
+  try {
+    return await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: id, maxFrameRate: 30, ...(set.width && set.height ? { maxWidth: set.width, maxHeight: set.height } : {}) } },
+    } as unknown as MediaStreamConstraints)
+  } catch { /* fall back to the picker path, answered by the app without showing it */ }
+  try {
+    desktop.recRepick?.()
+    return await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 30, max: 30 } }, audio: false })
+  } catch {
+    return null
+  }
 }
 
 export function recorderMime() {

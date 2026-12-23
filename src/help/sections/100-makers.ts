@@ -118,7 +118,7 @@ const section: HelpSection = {
       id: 'screen-record',
       find: { tool: 'Record screen', needs: 'nothing' },
       platforms: ['windows', 'web'],
-      keywords: ['screen record', 'screen recording', 'tutorial', 'camera bubble', 'webcam'],
+      keywords: ['screen record', 'screen recording', 'tutorial', 'camera bubble', 'webcam', 'long recording', 'freeze', 'stuck', 'reconnect screen', 'hang'],
       en: {
         title: 'Record your screen (with camera bubble)',
         what: 'Record the full screen, a window or a browser tab, with your voice and your face in a bubble, straight into the project.',
@@ -129,7 +129,10 @@ const section: HelpSection = {
           'Tap Start recording and choose the screen. Pause / Resume any time.',
           'Tap Stop & add. The recording lands on the timeline; the bubble is its own track, so you can still move or hide it.',
         ],
-        tips: ['Screen recording needs the Windows app or Chrome / Edge on a computer. On a phone use Record camera.'],
+        tips: [
+          'Screen recording needs the Windows app or Chrome / Edge on a computer. On a phone use Record camera.',
+          'Long recordings (an hour or more): the app keeps the display and computer awake while recording. If the screen picture ever gets stuck on one frame, the Windows app reconnects the same screen by itself within a few seconds and the recording goes on in the same video ("Screen picture got stuck and was reconnected" shows how often). In Chrome / Edge tap Reconnect screen and pick the same screen again.',
+        ],
       },
       hi: {
         title: 'स्क्रीन रिकॉर्ड करें (कैमरा बबल के साथ)',
@@ -141,7 +144,10 @@ const section: HelpSection = {
           '"रिकॉर्डिंग शुरू करें" दबाकर स्क्रीन चुनें। कभी भी रोकें / जारी रखें।',
           '"रोकें और जोड़ें" दबाएँ। रिकॉर्डिंग टाइमलाइन पर आ जाएगी; बबल अपना अलग ट्रैक है, बाद में भी हिला या छिपा सकते हैं।',
         ],
-        tips: ['स्क्रीन रिकॉर्डिंग Windows ऐप या कंप्यूटर पर Chrome / Edge में चलती है। फ़ोन पर "कैमरा रिकॉर्ड" इस्तेमाल करें।'],
+        tips: [
+          'स्क्रीन रिकॉर्डिंग Windows ऐप या कंप्यूटर पर Chrome / Edge में चलती है। फ़ोन पर "कैमरा रिकॉर्ड" इस्तेमाल करें।',
+          'लंबी रिकॉर्डिंग (एक घंटा या ज़्यादा): रिकॉर्डिंग के दौरान ऐप स्क्रीन और कंप्यूटर को सोने नहीं देता। अगर कभी स्क्रीन की तस्वीर एक फ़्रेम पर अटक जाए, तो Windows ऐप कुछ सेकंड में अपने-आप वही स्क्रीन फिर से जोड़ देता है और रिकॉर्डिंग उसी वीडियो में चलती रहती है ("स्क्रीन की तस्वीर अटकी थी, फिर से जोड़ी गई" बताता है कितनी बार)। Chrome / Edge में "स्क्रीन फिर से जोड़ें" दबाकर वही स्क्रीन दोबारा चुनें।',
+        ],
       },
     },
     {

@@ -10,8 +10,10 @@ import { AnnoRecorder, type AnnoTake } from '../lib/annorec'
 import { isMinimizeKey, keysFor, loadChipSpot, loadKeyStyle, minimizeKeysFor, modeForKey, saveChipSpot, saveKeyStyle, type AnnoKeyStyle } from '../lib/annokeys'
 import { info as logInfo } from '../lib/blackbox'
 import {
-  canRecordCamera, canRecordScreen, captureScreen, finishRecording, listCameras, micStream, mixStreams, openCamera, recorderMime, type Surface,
+  canRecordCamera, canRecordScreen, captureScreen, finishRecording, listCameras, micStream, mixStreams, openCamera, recaptureScreen, recorderMime, type Surface,
 } from '../lib/screenrec'
+import { canRelay, startRelay, StallWatch, type Relay } from '../lib/screenrelay'
+import { keepScreenOn } from '../engine/background'
 
 /** A camera recording made next to a screen recording, and where its bubble sits on the screen video. */
 export interface CamTake { file: File; box: Box; mask: MediaLayer['mask'] }
@@ -102,6 +104,13 @@ export function ScreenRecorder({ mode, onClose, onDone }: Props) {
   const cam = useRef<MediaStream | null>(null)
   const mixer = useRef<{ stream: MediaStream; stop: () => void } | null>(null)
   const recs = useRef<{ main: Rec; cam: Rec | null } | null>(null)
+  // long recordings: the recorder records this relay, so a stuck screen capture can be swapped for a fresh one
+  const relay = useRef<Relay | null>(null)
+  const watch = useRef(new StallWatch())
+  const awake = useRef<(() => void) | null>(null)
+  const [stuck, setStuck] = useState(false)
+  const [fixes, setFixes] = useState(0)
+  const fixCount = useRef(0)
   const clock = useRef({ start: 0, pausedAt: 0, pausedFor: 0 })
   const areaRef = useRef<HTMLDivElement>(null)
   const drag = useRef<{ mode: string; x0: number; y0: number; c0: Crop; b0: Bubble } | null>(null)
@@ -117,6 +126,10 @@ export function ScreenRecorder({ mode, onClose, onDone }: Props) {
     setCamLive(false)
   }
   const release = () => {
+    relay.current?.stop()
+    relay.current = null
+    awake.current?.()
+    awake.current = null
     screen.current?.getTracks().forEach((tr) => tr.stop())
     screen.current = null
     stopCam()
@@ -227,7 +240,60 @@ export function ScreenRecorder({ mode, onClose, onDone }: Props) {
     }
   }
 
+  /** Plugs a fresh capture of the screen into the relay: the recording goes on in the same file. */
+  const plug = (fresh: MediaStream) => {
+    const t = fresh.getVideoTracks()[0]
+    const s = screen.current
+    if (!t || !s || !relay.current) { fresh.getTracks().forEach((tr) => tr.stop()); return false }
+    relay.current.swap(t)
+    for (const old of s.getVideoTracks()) { s.removeTrack(old); old.stop() }
+    s.addTrack(t)
+    t.addEventListener('ended', ended)
+    if (video.current) { video.current.srcObject = new MediaStream([t]); video.current.play().catch(() => {}) }
+    setStuck(false)
+    fixCount.current++
+    setFixes(fixCount.current)
+    return true
+  }
+
+  /** The screen picture stopped coming: the Windows app reopens the same screen by itself; a browser asks. */
+  const repair = async (why: string) => {
+    const w = watch.current
+    w.start()
+    logInfo('Screen picture stuck, reconnecting', { why, ...relay.current?.health(), limit: w.limit })
+    try {
+      const fresh = await recaptureScreen(screen.current?.getVideoTracks()[0] ?? null)
+      if (phaseRef.current !== 'recording') { fresh?.getTracks().forEach((tr) => tr.stop()); return }
+      if (fresh && plug(fresh)) logInfo('Screen picture reconnected')
+      else setStuck(true)
+    } finally { w.done() }
+  }
+  /** "Reconnect screen" button (a browser needs a click to show its picker again). */
+  const reconnect = async () => {
+    try {
+      const fresh = (await recaptureScreen(screen.current?.getVideoTracks()[0] ?? null)) ?? (await captureScreen(surface, false))
+      if (phaseRef.current === 'recording') plug(fresh)
+      else fresh.getTracks().forEach((tr) => tr.stop())
+    } catch (e) {
+      const name = (e as Error).name
+      if (name !== 'NotAllowedError' && name !== 'AbortError') setError((e as Error).message)
+    }
+  }
+
+  // watchdog: no new screen picture for a few seconds while recording means the capture is stuck
+  useEffect(() => {
+    if (phase !== 'recording') return
+    const id = setInterval(() => {
+      const r = relay.current
+      if (!r || stuck) return
+      if (watch.current.check(r.health().idleMs)) repair('no picture')
+    }, 1000)
+    return () => clearInterval(id)
+  }, [phase, stuck]) // eslint-disable-line react-hooks/exhaustive-deps
+
   const ended = () => {
+    // the Windows app has no "stop sharing" bar: an ended picture means the capture died, so reopen it
+    if (phaseRef.current === 'recording' && relay.current && desktop?.recSource) { repair('ended'); return }
     // sharing stopped from the browser's own bar (or the camera unplugged): keep what was recorded
     if (phaseRef.current === 'recording') stop()
     else if (phaseRef.current !== 'saving') { release(); setPhase('setup') }
@@ -301,8 +367,20 @@ export function ScreenRecorder({ mode, onClose, onDone }: Props) {
       try { mic = await micStream() }
       catch { setError(t('Microphone permission was denied, recording without it.')) }
     }
-    // in camera mode the camera stream is the picture; its tracks are stopped by release(), not by the mixer
-    mixer.current = mixStreams(new MediaStream(screen.current.getTracks()), mic)
+    // in camera mode the camera stream is the picture; its tracks are stopped by release(), not by the mixer.
+    // A screen picture goes through the relay, so a capture that gets stuck can be replaced mid-recording.
+    const shot = screen.current.getVideoTracks()[0]
+    relay.current = null
+    if (!cameraOnly && shot && canRelay()) {
+      try { relay.current = startRelay(shot) } catch (e) { logInfo('Screen relay not available', { error: (e as Error).message }) }
+    }
+    watch.current = new StallWatch()
+    setStuck(false)
+    fixCount.current = 0
+    setFixes(0)
+    mixer.current = mixStreams(new MediaStream(relay.current ? [relay.current.track, ...screen.current.getAudioTracks()] : screen.current.getTracks()), mic)
+    awake.current?.()
+    awake.current = keepScreenOn()
     // Smart annotate starts listening during the countdown (the helper needs a moment), counting from the recording's start
     if (annoAvailable && annoOn) {
       annoRec.current = new AnnoRecorder()
@@ -313,7 +391,11 @@ export function ScreenRecorder({ mode, onClose, onDone }: Props) {
     for (let n = 3; n > 0; n--) {
       setCount(n)
       await new Promise((r) => setTimeout(r, 1000))
-      if (phaseRef.current !== 'countdown') { if (annoRec.current) { desktop?.annoStop?.(); annoRec.current = null } return }
+      if (phaseRef.current !== 'countdown') {
+        if (annoRec.current) { desktop?.annoStop?.(); annoRec.current = null }
+        relay.current?.stop(); relay.current = null; awake.current?.(); awake.current = null
+        return
+      }
     }
     // the bubble is its own video (no sound), started at the same moment so the two stay in step
     const bubbleCam = !cameraOnly && cam.current ? cam.current : null
@@ -363,6 +445,7 @@ export function ScreenRecorder({ mode, onClose, onDone }: Props) {
       desktop?.annoStop?.()
     }
     const [main, camRec] = await Promise.all([r.main.stop(), r.cam?.stop() ?? null])
+    logInfo('Recording finished', { secs: Math.round(secs), mb: Math.round(main.blob.size / 1048576), frames: relay.current?.health().frames ?? null, reconnects: fixCount.current })
     release()
     // the last events arrive just after stopping
     const anno = ar ? (await new Promise((res) => setTimeout(res, 150)), ar.finish(secs)) : null
@@ -543,6 +626,15 @@ export function ScreenRecorder({ mode, onClose, onDone }: Props) {
         )}
         {(phase === 'ready' || phase === 'recording') && annoAvailable && annoOn && (
           <AnnoBar state={annoState} ability={annoAbility} count={annoCount} recording={phase === 'recording'} keyStyle={annoKeys} onKeyStyle={pickAnnoKeys} chipSpot={chipSpot} onChipSpot={pickChipSpot} />
+        )}
+        {phase === 'recording' && stuck && (
+          <div className="rec-stuck" data-testid="rec-stuck">
+            <p className="warn small">{t('The screen picture stopped updating (sound is still recording). Reconnect to go on in the same video.')}</p>
+            <button className="btn primary wide" onClick={reconnect}>🔄 {t('Reconnect screen')}</button>
+          </div>
+        )}
+        {phase === 'recording' && fixes > 0 && !stuck && (
+          <p className="muted small" data-testid="rec-fixed">🔄 {t('Screen picture got stuck and was reconnected')} ({fixes}×)</p>
         )}
         {phase === 'recording' && (
           <div className="row">

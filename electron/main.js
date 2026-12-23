@@ -194,6 +194,9 @@ function createWindow() {
 // Screen recording: Electron has no built-in screen picker, so the screens and windows are sent to
 // the app, which shows its own picker and answers with the chosen id (or null to cancel).
 let screenPick = null
+// the screen or window being recorded, so a stuck capture can be reopened without the picker
+let pickedId = null
+let autoPick = false
 function handleDisplayMedia() {
   session.defaultSession.setDisplayMediaRequestHandler(async (request, callback) => {
     if (!win) return callback(null)
@@ -204,10 +207,17 @@ function handleDisplayMedia() {
       return callback(null)
     }
     screenPick?.(null)
+    // reconnecting a stuck recording: the same screen again, no picker and no second computer sound
+    if (autoPick && pickedId) {
+      autoPick = false
+      const s = sources.find((x) => x.id === pickedId)
+      return callback(s ? { video: s } : null)
+    }
     screenPick = (id) => {
       screenPick = null
       const s = sources.find((x) => x.id === id)
       setPickedSource(s ?? null)
+      pickedId = s?.id ?? null
       if (!s) return callback(null)
       // system sound can only be captured on Windows
       callback({ video: s, ...(request.audioRequested && process.platform === 'win32' ? { audio: 'loopback' } : {}) })
@@ -217,6 +227,10 @@ function handleDisplayMedia() {
     })))
   })
 }
+
+// a long recording whose picture got stuck asks for the same screen again (src/lib/screenrec.ts recaptureScreen)
+ipcMain.handle('desktop:rec-source', (e) => (e.sender === win?.webContents ? pickedId : null))
+ipcMain.on('desktop:rec-repick', (e) => { if (e.sender === win?.webContents) autoPick = true })
 
 ipcMain.on('desktop:picked-screen', (e, id) => {
   if (e.sender !== win?.webContents) return
@@ -389,10 +403,17 @@ ipcMain.handle('desktop:ai-setup', async (e, model) => {
 })
 ipcMain.on('desktop:ai-cancel', (e) => { if (e.sender === win?.webContents) cancelSetup() })
 
-// Keeps the computer awake (the screen may still turn off) while an export runs.
+// Keeps the computer awake (the screen may still turn off) while an export runs. A screen recording also
+// keeps the display on: a display that turns off or sleeps stops the screen picture mid-recording.
 let awakeId = null
-ipcMain.on('desktop:keep-awake', (e, on) => {
+let displayId = null
+ipcMain.on('desktop:keep-awake', (e, on, display) => {
   if (e.sender !== win?.webContents) return
+  if (display) {
+    if (on && displayId === null) displayId = powerSaveBlocker.start('prevent-display-sleep')
+    else if (!on && displayId !== null) { powerSaveBlocker.stop(displayId); displayId = null }
+    return
+  }
   if (on && awakeId === null) awakeId = powerSaveBlocker.start('prevent-app-suspension')
   else if (!on && awakeId !== null) { powerSaveBlocker.stop(awakeId); awakeId = null }
 })

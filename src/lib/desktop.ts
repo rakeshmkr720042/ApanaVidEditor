@@ -29,8 +29,12 @@ interface DesktopBridge {
   annoMode?(mode: AnnoModeName, on?: boolean): void
   onAnno?(cb: (events: AnnoEvent[]) => void): () => void
   onAnnoState?(cb: (s: AnnoState) => void): () => void
-  /** Stops Windows from sleeping while an export runs. */
-  keepAwake?(on: boolean): void
+  /** Stops Windows from sleeping while an export runs; display: also keeps the screen on (screen recording). */
+  keepAwake?(on: boolean, display?: boolean): void
+  /** Screen recording: the id of the screen or window being recorded, to reopen it when its picture gets stuck. */
+  recSource?(): Promise<string | null>
+  /** The next screen request gets the same screen again without showing the picker. */
+  recRepick?(): void
   /** Help → User guide / Keyboard shortcuts in the menu bar (topic id, or null for the contents). */
   onHelp?(cb: (topic: string | null) => void): () => void
   /** AI chat with the user's own key: locks the key with Windows encryption; only `origin` may receive it. */

@@ -31,7 +31,10 @@ contextBridge.exposeInMainWorld('desktop', {
     ipcRenderer.on('desktop:ai-progress', listener)
     return () => ipcRenderer.removeListener('desktop:ai-progress', listener)
   },
-  keepAwake: (on) => ipcRenderer.send('desktop:keep-awake', !!on),
+  keepAwake: (on, display) => ipcRenderer.send('desktop:keep-awake', !!on, !!display),
+  // a stuck screen recording reopens the same screen (src/lib/screenrec.ts recaptureScreen)
+  recSource: () => ipcRenderer.invoke('desktop:rec-source'),
+  recRepick: () => ipcRenderer.send('desktop:rec-repick'),
   // Smart annotate while screen recording (electron/annotate.js)
   annoStart: (opts) => ipcRenderer.invoke('desktop:anno-start', opts),
   annoStop: () => ipcRenderer.send('desktop:anno-stop'),
