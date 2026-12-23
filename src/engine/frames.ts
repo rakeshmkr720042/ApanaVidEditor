@@ -62,6 +62,7 @@ async function demuxWebm(file: Blob): Promise<Demuxed | null> {
     const config: VideoDecoderConfig = {
       codec, codedWidth: v.width, codedHeight: v.height, hardwareAcceleration: 'no-preference',
       ...(v.codecId === 'V_MPEG4/ISO/AVC' && v.priv ? { description: v.priv } : {}),
+      ...(v.color ? { colorSpace: v.color } : {}),
     }
     const support = await VideoDecoder.isConfigSupported(config).catch(() => ({ supported: false }))
     if (support.supported) return { config, samples: v.samples, rotation: 0, width: v.width, height: v.height }

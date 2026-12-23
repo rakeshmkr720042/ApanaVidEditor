@@ -19,6 +19,8 @@ export interface WebmVideo {
   priv?: Uint8Array
   width: number
   height: number
+  /** colours as the file states them (screen recordings are often full range); without it the decoder guesses */
+  color?: VideoColorSpaceInit
   /** in file order; times in microseconds (timescale 1e6) */
   samples: WebmSample[]
 }
@@ -26,7 +28,7 @@ export interface WebmVideo {
 const ID = {
   EBML: 0x1a45dfa3, Segment: 0x18538067, Info: 0x1549a966, TimecodeScale: 0x2ad7b1, Tracks: 0x1654ae6b,
   TrackEntry: 0xae, TrackNumber: 0xd7, TrackType: 0x83, CodecID: 0x86, CodecPrivate: 0x63a2, Video: 0xe0,
-  PixelWidth: 0xb0, PixelHeight: 0xba, Cluster: 0x1f43b675, Timecode: 0xe7, SimpleBlock: 0xa3,
+  PixelWidth: 0xb0, PixelHeight: 0xba, Colour: 0x55b0, Matrix: 0x55b1, Range: 0x55b9, Transfer: 0x55ba, Primaries: 0x55bb, Cluster: 0x1f43b675, Timecode: 0xe7, SimpleBlock: 0xa3,
   BlockGroup: 0xa0, Block: 0xa1, ReferenceBlock: 0xfb,
 }
 
@@ -85,7 +87,24 @@ function* children(b: Uint8Array): Generator<[number, Uint8Array]> {
   }
 }
 
-interface Track { num: number; type: number; codecId: string; priv?: Uint8Array; width: number; height: number }
+interface Track { num: number; type: number; codecId: string; priv?: Uint8Array; width: number; height: number; color?: VideoColorSpaceInit }
+
+// Matroska Colour codes (ISO/IEC 23091-4) to WebCodecs names
+const PRIMARIES: Record<number, VideoColorPrimaries> = { 1: 'bt709', 5: 'bt470bg', 6: 'smpte170m', 9: 'bt2020' as VideoColorPrimaries, 12: 'smpte432' as VideoColorPrimaries }
+const TRANSFER: Record<number, VideoTransferCharacteristics> = { 1: 'bt709', 6: 'smpte170m', 8: 'linear' as VideoTransferCharacteristics, 13: 'iec61966-2-1', 16: 'pq' as VideoTransferCharacteristics, 18: 'hlg' as VideoTransferCharacteristics }
+const MATRIX: Record<number, VideoMatrixCoefficients> = { 0: 'rgb', 1: 'bt709', 5: 'bt470bg', 6: 'smpte170m', 9: 'bt2020-ncl' as VideoMatrixCoefficients }
+
+function parseColour(b: Uint8Array): VideoColorSpaceInit | undefined {
+  const c: VideoColorSpaceInit = {}
+  for (const [id, v] of children(b)) {
+    const n = uint(v)
+    if (id === ID.Matrix && MATRIX[n]) c.matrix = MATRIX[n]
+    else if (id === ID.Primaries && PRIMARIES[n]) c.primaries = PRIMARIES[n]
+    else if (id === ID.Transfer && TRANSFER[n]) c.transfer = TRANSFER[n]
+    else if (id === ID.Range && (n === 1 || n === 2)) c.fullRange = n === 2
+  }
+  return Object.keys(c).length ? c : undefined
+}
 
 function parseTracks(b: Uint8Array): Track[] {
   const out: Track[] = []
@@ -100,6 +119,7 @@ function parseTracks(b: Uint8Array): Track[] {
       else if (cid === ID.Video) for (const [vid, v] of children(c)) {
         if (vid === ID.PixelWidth) t.width = uint(v)
         else if (vid === ID.PixelHeight) t.height = uint(v)
+        else if (vid === ID.Colour) t.color = parseColour(v)
       }
     }
     out.push(t)
@@ -164,7 +184,7 @@ export async function scanWebm(src: Bytes): Promise<WebmVideo | null> {
     const next = samples[i + 1]
     samples[i].duration = next && next.cts > samples[i].cts ? next.cts - samples[i].cts : i ? samples[i - 1].duration || 33333 : 33333
   }
-  return { codecId: video.codecId, priv: video.priv, width: video.width, height: video.height, samples }
+  return { codecId: video.codecId, priv: video.priv, width: video.width, height: video.height, color: video.color, samples }
 }
 
 const hex2 = (n: number) => n.toString(16).padStart(2, '0')
