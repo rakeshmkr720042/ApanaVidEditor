@@ -2,6 +2,7 @@ import { createFile, DataStream } from 'mp4box'
 import type { MediaSource } from '../types'
 import { sleep } from './background'
 import type { FrameImage } from './renderer'
+import { blobBytes, scanWebm, webCodecs } from './webm'
 
 /**
  * Frame access for export. MP4/MOV sources are decoded with WebCodecs straight from the
@@ -53,8 +54,27 @@ function description(trak: any): Uint8Array | undefined { // eslint-disable-line
   return undefined
 }
 
-async function demux(file: Blob): Promise<Demuxed | null> {
+/** WebM / Matroska (screen and camera recordings): the frame list, read once from start to end. */
+async function demuxWebm(file: Blob): Promise<Demuxed | null> {
+  const v = await scanWebm(blobBytes(file))
+  if (!v || !v.width || !v.height) return null
+  for (const codec of webCodecs(v)) {
+    const config: VideoDecoderConfig = {
+      codec, codedWidth: v.width, codedHeight: v.height, hardwareAcceleration: 'no-preference',
+      ...(v.codecId === 'V_MPEG4/ISO/AVC' && v.priv ? { description: v.priv } : {}),
+      ...(v.color ? { colorSpace: v.color } : {}),
+    }
+    const support = await VideoDecoder.isConfigSupported(config).catch(() => ({ supported: false }))
+    if (support.supported) return { config, samples: v.samples, rotation: 0, width: v.width, height: v.height }
+  }
+  return null
+}
+
+const isWebm = (file: Blob, name = '') => /webm|matroska/i.test(file.type) || /\.(webm|mkv)$/i.test(name)
+
+async function demux(file: Blob, name = ''): Promise<Demuxed | null> {
   if (typeof VideoDecoder === 'undefined') return null
+  if (isWebm(file, name)) return demuxWebm(file)
   const boxes = await topBoxes(file)
   const moov = boxes.find((b) => b.type === 'moov')
   if (!moov || boxes.some((b) => b.type === 'moof')) return null
@@ -244,9 +264,9 @@ class ImageReader implements FrameReader {
 
 export async function openReader(src: MediaSource, preferDecoder = true): Promise<FrameReader> {
   if (src.kind === 'image') return new ImageReader(src)
-  if (preferDecoder && /\.(mp4|m4v|mov|3gp)$/i.test(src.name) || src.file.type === 'video/mp4' || src.file.type === 'video/quicktime') {
+  if (preferDecoder && /\.(mp4|m4v|mov|3gp)$/i.test(src.name) || src.file.type === 'video/mp4' || src.file.type === 'video/quicktime' || preferDecoder && isWebm(src.file, src.name)) {
     let p = demuxCache.get(src.file)
-    if (!p) { p = demux(src.file).catch(() => null); demuxCache.set(src.file, p) }
+    if (!p) { p = demux(src.file, src.name).catch(() => null); demuxCache.set(src.file, p) }
     const d = await p
     if (d && preferDecoder) return new DecoderReader(d, src.file)
   }
